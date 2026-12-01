@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import hashlib
+import time
 from fastapi import FastAPI, Depends, HTTPException, status
 # pyrefly: ignore [missing-import]
 from fastapi.middleware.cors import CORSMiddleware
@@ -34,7 +35,7 @@ app = FastAPI(title=settings.APP_NAME, version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_ORIGINS,
-    allow_credentials=True,
+    allow_credentials=settings.ALLOWED_ORIGINS != ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -47,18 +48,28 @@ app.include_router(recommendation.router)
 app.include_router(voice.router)
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
-app.mount("/css", StaticFiles(directory=FRONTEND_DIR / "css"), name="css")
-app.mount("/js", StaticFiles(directory=FRONTEND_DIR / "js"), name="js")
+if (FRONTEND_DIR / "css").exists():
+    app.mount("/css", StaticFiles(directory=FRONTEND_DIR / "css"), name="css")
+if (FRONTEND_DIR / "js").exists():
+    app.mount("/js", StaticFiles(directory=FRONTEND_DIR / "js"), name="js")
 
 
 @app.on_event("startup")
 def on_startup():
     logger.info(f"Starting {settings.APP_NAME}...")
-    try:
-        init_db()
-        logger.info("Database tables verified/created.")
-    except Exception as exc:
-        logger.error(f"Database init failed — check MySQL connection settings. {exc}")
+    max_attempts = 5
+    for attempt in range(1, max_attempts + 1):
+        try:
+            init_db()
+            logger.info("Database tables verified/created.")
+            return
+        except Exception as exc:
+            logger.warning(
+                f"Database init attempt {attempt}/{max_attempts} failed: {exc}"
+            )
+            if attempt < max_attempts:
+                time.sleep(2)
+    logger.error("Database init failed after retries — check database connection settings.")
 
 
 @app.get("/health")
@@ -121,16 +132,17 @@ def login(payload: UserLoginRequest, db: Session = Depends(get_db)):
 
 # ---------- Serve frontend pages ----------
 
-for page in ["index", "dashboard", "chat", "upload", "forecast", "report", "login", "sign_up"]:
-    def _make_handler(p=page):
-        def handler():
-            return FileResponse(FRONTEND_DIR / f"{p}.html")
-        return handler
-    
-    if page == "login":
-        app.get("/login")(_make_handler("login"))
-        app.get("/")(_make_handler("login"))
-    elif page == "index":
-        app.get("/home")(_make_handler("index"))
-    else:
-        app.get(f"/{page}")(_make_handler())
+if FRONTEND_DIR.exists():
+    for page in ["index", "dashboard", "chat", "upload", "forecast", "report", "login", "sign_up"]:
+        def _make_handler(p=page):
+            def handler():
+                return FileResponse(FRONTEND_DIR / f"{p}.html")
+            return handler
+
+        if page == "login":
+            app.get("/login")(_make_handler("login"))
+            app.get("/")(_make_handler("login"))
+        elif page == "index":
+            app.get("/home")(_make_handler("index"))
+        else:
+            app.get(f"/{page}")(_make_handler())

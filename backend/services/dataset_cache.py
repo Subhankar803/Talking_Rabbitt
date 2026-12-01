@@ -8,6 +8,8 @@ so it survives a server restart.
 """
 from __future__ import annotations
 
+from pathlib import Path
+from fastapi import HTTPException
 import pandas as pd
 from config import settings
 
@@ -28,6 +30,17 @@ def save(dataset_id: int, df: pd.DataFrame) -> str:
 def load(dataset_id: int, cache_path: str) -> pd.DataFrame:
     if dataset_id in _memory_cache:
         return _memory_cache[dataset_id]
-    df = pd.read_parquet(cache_path)
+    path = Path(cache_path)
+    if not path.exists():
+        # Also check current CACHE_DIR by filename in case STORAGE_DIR moved
+        fallback = settings.CACHE_DIR / f"dataset_{dataset_id}.parquet"
+        if fallback.exists():
+            path = fallback
+        else:
+            raise HTTPException(
+                status_code=404,
+                detail="Dataset file not found on server. Please re-upload your dataset.",
+            )
+    df = pd.read_parquet(path)
     _memory_cache[dataset_id] = df
     return df

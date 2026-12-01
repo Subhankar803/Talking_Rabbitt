@@ -60,7 +60,8 @@ document.addEventListener('DOMContentLoaded', () => {
         submitBtn.textContent = 'Signing In...';
 
         try {
-            const response = await fetch('/api/login', {
+            const backendOrigin = (window.TR_BACKEND_URL || '').replace(/\/+$/, '');
+            const response = await fetch(`${backendOrigin}/api/login`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'

@@ -91,6 +91,32 @@ uvicorn main:app --reload --port 8000
 ```
 Open **http://localhost:8000**
 
+## Deployment (Railway + Vercel + Docker)
+
+### 1. Local Docker (Backend + PostgreSQL)
+```bash
+cp .env.example .env
+# edit .env with your LLM API key and DB password
+docker compose up --build
+```
+
+### 2. Backend + PostgreSQL on Railway
+1. Create a new project in **Railway** and add a **PostgreSQL** database service.
+2. Add your backend service from this GitHub repository (Railway automatically detects `Dockerfile` and `railway.toml`).
+3. Link the PostgreSQL service to your backend service by setting `DATABASE_URL=${{Postgres.DATABASE_URL}}` (or linking the service so `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` are injected). `backend/config.py` automatically normalizes `postgres://` / `postgresql://` to `postgresql+psycopg2://`.
+4. Set environment variables in Railway:
+   - At least one LLM key (e.g. `GROQ_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `GROK_API_KEY`) and `LLM_MODEL`
+   - `ALLOWED_ORIGINS=https://your-vercel-app.vercel.app` (or `*` during initial testing)
+   - Optional: attach a Railway **Volume** mounted at `/app/storage` and set `STORAGE_DIR=/app/storage` so uploaded CSVs and parquet cache persist across redeploys.
+5. Generate a public domain for the Railway backend service (e.g. `https://your-backend.up.railway.app`).
+
+### 3. Frontend on Vercel
+1. Import the repository in **Vercel** and set **Root Directory** to `frontend`.
+2. In **Environment Variables**, add:
+   - `BACKEND_URL` = `https://your-backend.up.railway.app` (your Railway backend URL, no trailing slash)
+3. Deploy — `frontend/vercel.json` runs `node build.mjs` to inject `BACKEND_URL` into `js/config.js` and serves clean routes (`/`, `/home`, `/upload`, `/dashboard`, `/chat`, `/forecast`, `/report`, `/login`, `/sign_up`).
+4. Update `ALLOWED_ORIGINS` on Railway to your Vercel URL (e.g. `https://your-app.vercel.app`).
+
 ## Demo flow for judges
 
 1. Home → Upload a CSV (e.g. sample sales data) → watch the cleaning report populate live.

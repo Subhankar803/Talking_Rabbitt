@@ -36,17 +36,16 @@ def init_db():
     import models  # noqa: F401  (ensures models are registered on Base)
     Base.metadata.create_all(bind=engine)
 
-    # Auto-migration for chat_history sessions columns
-    from sqlalchemy import text
+    # Auto-migration for chat_history sessions columns (works on PostgreSQL & MySQL)
+    from sqlalchemy import inspect, text
     try:
-        with engine.begin() as conn:
-            res = conn.execute(text("SHOW COLUMNS FROM chat_history LIKE 'session_id'")).fetchone()
-            if not res:
-                # Add columns
+        inspector = inspect(engine)
+        existing_cols = {col["name"] for col in inspector.get_columns("chat_history")}
+        if "session_id" not in existing_cols:
+            with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE chat_history ADD COLUMN session_id VARCHAR(255) NULL"))
                 conn.execute(text("ALTER TABLE chat_history ADD COLUMN session_title VARCHAR(255) NULL"))
                 conn.execute(text("CREATE INDEX idx_chat_session ON chat_history (session_id)"))
-                # Migrate existing chats to a default session
                 conn.execute(text("UPDATE chat_history SET session_id = 'default', session_title = 'Previous Chat' WHERE session_id IS NULL"))
     except Exception as e:
         print(f"Database migration failed: {e}")

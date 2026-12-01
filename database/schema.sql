@@ -7,6 +7,16 @@ CREATE DATABASE IF NOT EXISTS talking_rabbitt
 
 USE talking_rabbitt;
 
+CREATE TABLE IF NOT EXISTS user_table (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    full_name VARCHAR(255) NOT NULL,
+    company_name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password VARCHAR(255) NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_user_email (email)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS datasets (
     id INT AUTO_INCREMENT PRIMARY KEY,
     filename VARCHAR(255) NOT NULL,
@@ -27,9 +37,12 @@ CREATE TABLE IF NOT EXISTS chat_history (
     answer TEXT NOT NULL,
     tools_used JSON,
     chart_spec JSON,
+    session_id VARCHAR(255) NULL,
+    session_title VARCHAR(255) NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_chat_dataset (dataset_id),
     INDEX idx_chat_user (user_email),
+    INDEX idx_chat_session (session_id),
     CONSTRAINT fk_chat_dataset FOREIGN KEY (dataset_id) REFERENCES datasets(id) ON DELETE CASCADE,
     CONSTRAINT fk_chat_user FOREIGN KEY (user_email) REFERENCES user_table(email) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -67,15 +80,5 @@ CREATE TABLE IF NOT EXISTS forecasts (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_forecast_dataset (dataset_id),
     CONSTRAINT fk_forecast_dataset FOREIGN KEY (dataset_id) REFERENCES datasets(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS user_table (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    full_name VARCHAR(255) NOT NULL,
-    company_name VARCHAR(255) NOT NULL,
-    email VARCHAR(255) NOT NULL UNIQUE,
-    password VARCHAR(255) NOT NULL,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    INDEX idx_user_email (email)
 ) ENGINE=InnoDB;
 

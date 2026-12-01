@@ -3,11 +3,18 @@
    and the "current dataset" the whole app revolves around.
    ============================================================ */
 
-const API_BASE = "/api";
+const BACKEND_ORIGIN = (window.TR_BACKEND_URL || "").replace(/\/+$/, "");
+const API_BASE = `${BACKEND_ORIGIN}/api`;
 
 function checkAuth() {
-  const path = window.location.pathname;
-  if (path === "/" || path === "/login" || path === "/sign_up") {
+  const path = window.location.pathname.replace(/\/$/, "") || "/";
+  if (
+    path === "/" ||
+    path === "/login" ||
+    path === "/login.html" ||
+    path === "/sign_up" ||
+    path === "/sign_up.html"
+  ) {
     return;
   }
   const user = localStorage.getItem("tr_user");
@@ -45,7 +52,9 @@ function initTheme() {
 }
 
 function initActiveNav() {
-  const path = window.location.pathname === "/" ? "/" : window.location.pathname.replace(/\/$/, "");
+  let path = window.location.pathname === "/" ? "/" : window.location.pathname.replace(/\/$/, "");
+  if (path === "/index.html" || path === "/index") path = "/home";
+  else path = path.replace(/\.html$/, "");
   document.querySelectorAll(".nav-link").forEach((link) => {
     const href = link.getAttribute("href");
     if (href === path) link.classList.add("active");
