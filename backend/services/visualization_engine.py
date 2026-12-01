@@ -25,6 +25,67 @@ def trend_to_chart(trend: dict, label: str = None) -> dict:
     }
 
 
+import re
+
+_COUNTRY_MAP = {
+    "united states": ["US"], "united states of america": ["US"], "usa": ["US"], "u.s.a.": ["US"], "u.s.": ["US"], "us": ["US"],
+    "india": ["IN"], "ind": ["IN"],
+    "china": ["CN"], "chn": ["CN"], "prc": ["CN"],
+    "united kingdom": ["GB"], "great britain": ["GB"], "uk": ["GB"], "u.k.": ["GB"], "england": ["GB"], "britain": ["GB"], "gb": ["GB"],
+    "germany": ["DE"], "deu": ["DE"], "de": ["DE"],
+    "france": ["FR"], "fra": ["FR"], "fr": ["FR"],
+    "brazil": ["BR"], "brasil": ["BR"], "bra": ["BR"], "br": ["BR"],
+    "australia": ["AU"], "aus": ["AU"], "au": ["AU"],
+    "canada": ["CA"], "can": ["CA"], "ca": ["CA"],
+    "russia": ["RU"], "russian federation": ["RU"], "rus": ["RU"], "ru": ["RU"],
+    "japan": ["JP"], "jpn": ["JP"], "jp": ["JP"],
+    "south africa": ["ZA"], "zaf": ["ZA"], "za": ["ZA"],
+    "italy": ["IT"], "ita": ["IT"],
+    "spain": ["ES"], "esp": ["ES"], "es": ["ES"],
+    "mexico": ["MX"], "mex": ["MX"], "mx": ["MX"],
+    "indonesia": ["ID"], "idn": ["ID"],
+    "singapore": ["SG"], "sgp": ["SG"], "sg": ["SG"],
+    "south korea": ["KR"], "korea": ["KR"], "republic of korea": ["KR"], "kr": ["KR"],
+    "netherlands": ["NL"], "holland": ["NL"], "nld": ["NL"], "nl": ["NL"],
+    "switzerland": ["CH"], "che": ["CH"], "ch": ["CH"],
+    "sweden": ["SE"], "swe": ["SE"], "se": ["SE"],
+    "norway": ["NO"], "nor": ["NO"],
+    "denmark": ["DK"], "dnk": ["DK"], "dk": ["DK"],
+    "finland": ["FI"], "fin": ["FI"], "fi": ["FI"],
+    "poland": ["PL"], "pol": ["PL"], "pl": ["PL"],
+    "turkey": ["TR"], "turkiye": ["TR"], "tur": ["TR"], "tr": ["TR"],
+    "saudi arabia": ["SA"], "sau": ["SA"], "ksa": ["SA"],
+    "united arab emirates": ["AE"], "uae": ["AE"], "ae": ["AE"],
+    "argentina": ["AR"], "arg": ["AR"], "ar": ["AR"],
+    "thailand": ["TH"], "tha": ["TH"], "th": ["TH"],
+    "vietnam": ["VN"], "vnm": ["VN"], "vn": ["VN"],
+    "malaysia": ["MY"], "mys": ["MY"], "my": ["MY"],
+    "philippines": ["PH"], "phl": ["PH"], "ph": ["PH"],
+    "new zealand": ["NZ"], "nzl": ["NZ"], "nz": ["NZ"],
+    "ireland": ["IE"], "irl": ["IE"], "ie": ["IE"],
+    "portugal": ["PT"], "prt": ["PT"], "pt": ["PT"],
+    "belgium": ["BE"], "bel": ["BE"], "be": ["BE"],
+    "austria": ["AT"], "aut": ["AT"],
+    "egypt": ["EG"], "egy": ["EG"], "eg": ["EG"],
+    "nigeria": ["NG"], "nga": ["NG"], "ng": ["NG"],
+    "pakistan": ["PK"], "pak": ["PK"], "pk": ["PK"],
+    "bangladesh": ["BD"], "bgd": ["BD"], "bd": ["BD"],
+}
+
+
+def _resolve_country_iso(val: str) -> list[str]:
+    """Resolve explicit country names or country codes to ISO-2 codes (excludes generic regions)."""
+    val_clean = str(val).strip().lower()
+    if not val_clean:
+        return []
+    if val_clean in _COUNTRY_MAP:
+        return _COUNTRY_MAP[val_clean]
+    for k, codes in _COUNTRY_MAP.items():
+        if len(k) >= 4 and re.search(rf"(?<!\w){re.escape(k)}(?!\w)", val_clean):
+            return codes
+    return []
+
+
 def _resolve_to_iso(val: str) -> list[str]:
     val_clean = str(val).strip().lower()
     if val_clean == "north":
@@ -35,29 +96,7 @@ def _resolve_to_iso(val: str) -> list[str]:
         return ["IN", "CN", "JP", "KR"]
     elif val_clean == "south":
         return ["ZA", "AU", "BR", "AR"]
-    
-    country_map = {
-        "united states": ["US"], "usa": ["US"], "us": ["US"],
-        "india": ["IN"], "ind": ["IN"], "in": ["IN"],
-        "china": ["CN"], "cn": ["CN"],
-        "united kingdom": ["GB"], "uk": ["GB"], "gb": ["GB"],
-        "germany": ["DE"], "de": ["DE"],
-        "france": ["FR"], "fr": ["FR"],
-        "brazil": ["BR"], "br": ["BR"],
-        "australia": ["AU"], "au": ["AU"],
-        "canada": ["CA"], "ca": ["CA"],
-        "russia": ["RU"], "ru": ["RU"],
-        "japan": ["JP"], "jp": ["JP"],
-        "south africa": ["ZA"], "za": ["ZA"],
-        "italy": ["IT"], "it": ["IT"],
-        "spain": ["ES"], "es": ["ES"],
-    }
-    if val_clean in country_map:
-        return country_map[val_clean]
-    for k, codes in country_map.items():
-        if k in val_clean:
-            return codes
-    return []
+    return _resolve_country_iso(val_clean)
 
 
 def comparison_to_chart(comparison: dict, chart_type: str = "bar") -> dict:

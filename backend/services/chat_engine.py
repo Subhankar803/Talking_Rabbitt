@@ -725,32 +725,45 @@ def handle_chat(df, schema: dict, message: str, dataset_summary: str, company_na
     else:
         res = _handle_anthropic_chat(df, schema, message, dataset_summary, company_name=company_name)
 
-    # Post-process chart type if user explicitly requested a pie, doughnut, or map chart
+    # Post-process chart type if user explicitly requested a chart style, or auto-use Country Map when data represents countries
     if res.get("chart_spec"):
         msg_lower = message.lower()
-        if any(k in msg_lower for k in ["pie chart", "piechart", "pie-chart", " pie ", "pye chart", "pyechart", "pye-chart", " pye "]) or msg_lower.endswith(" pie") or msg_lower.endswith(" pye"):
+        explicit_pie = any(k in msg_lower for k in ["pie chart", "piechart", "pie-chart", " pie ", "pye chart", "pyechart", "pye-chart", " pye "]) or msg_lower.endswith(" pie") or msg_lower.endswith(" pye")
+        explicit_doughnut = any(k in msg_lower for k in ["doughnut chart", "doughnutchart", "doughnut-chart", " doughnut "]) or msg_lower.endswith(" doughnut")
+        explicit_bar_or_line = any(k in msg_lower for k in ["bar chart", "barchart", "bar graph", "line chart", "line graph", "histogram", "scatter"])
+        explicit_map = any(k in msg_lower for k in ["map", "global chart", "world map", "map chart", "geochart", "country chart", "country graph", "country map"])
+
+        if explicit_pie:
             res["chart_spec"]["type"] = "pie"
-        elif any(k in msg_lower for k in ["doughnut chart", "doughnutchart", "doughnut-chart", " doughnut "]) or msg_lower.endswith(" doughnut"):
+        elif explicit_doughnut:
             res["chart_spec"]["type"] = "doughnut"
-        elif any(k in msg_lower for k in ["map", "global chart", "world map", "map chart", "geochart"]):
-            if res["chart_spec"].get("type") in ["bar", "pie", "doughnut", "line"]:
-                labels = res["chart_spec"].get("labels", [])
+        elif res["chart_spec"].get("type") in ["bar", "pie", "doughnut", "line"] and not explicit_bar_or_line:
+            labels = res["chart_spec"].get("labels", [])
+            country_hits = [ve._resolve_country_iso(lbl) for lbl in labels]
+            matched_countries = sum(1 for codes in country_hits if codes)
+            is_country_chart = bool(labels) and (
+                (matched_countries >= 2 and (matched_countries / len(labels)) >= 0.5)
+                or (matched_countries == len(labels) and matched_countries >= 1)
+            )
+
+            if explicit_map or is_country_chart:
                 dataset_data = res["chart_spec"].get("datasets", [{}])[0].get("data", [])
                 metric_name = res["chart_spec"].get("datasets", [{}])[0].get("label", "Value")
-                
+
                 map_data = {}
                 for idx, label in enumerate(labels):
                     val = dataset_data[idx] if idx < len(dataset_data) else 0
-                    codes = ve._resolve_to_iso(label)
+                    codes = ve._resolve_country_iso(label) if is_country_chart else ve._resolve_to_iso(label)
                     for code in codes:
                         map_data[code] = val
-                        
-                res["chart_spec"] = {
-                    "type": "map",
-                    "dimension": "Region",
-                    "metric": metric_name,
-                    "map_data": map_data
-                }
+
+                if map_data:
+                    res["chart_spec"] = {
+                        "type": "map",
+                        "dimension": "Country" if is_country_chart else "Region",
+                        "metric": metric_name,
+                        "map_data": map_data,
+                    }
 
     return res
 

@@ -23,6 +23,8 @@ function renderChart(canvasId, spec, opts = {}) {
 
   if (spec.type === "map") {
     canvas.style.display = "none";
+    container.style.height = "auto";
+    container.style.minHeight = "260px";
     const mapDiv = document.createElement("div");
     mapDiv.className = "js-vector-map-container";
     mapDiv.style.width = "100%";
@@ -31,17 +33,23 @@ function renderChart(canvasId, spec, opts = {}) {
     mapDiv.style.position = "relative";
     container.insertBefore(mapDiv, canvas);
 
+    const mapValues = spec.map_data || {};
+    const numericVals = Object.values(mapValues).map(Number).filter((n) => !Number.isNaN(n));
+    const hasVariance = numericVals.length > 1 && Math.min(...numericVals) !== Math.max(...numericVals);
+    const signalColor = cssVar("--signal") || '#2BD9A8';
+    const startColor = hasVariance ? (cssVar("--border-strong") || '#364259') : signalColor;
+
     try {
       new jsVectorMap({
         selector: mapDiv,
         map: "world",
         backgroundColor: "transparent",
         visualizeData: {
-          scale: [cssVar("--border-strong") || '#364259', cssVar("--signal") || '#2BD9A8'],
-          values: spec.map_data || {}
+          scale: [startColor, signalColor],
+          values: mapValues
         },
         onRegionTooltipShow(event, tooltip, code) {
-          const val = (spec.map_data || {})[code];
+          const val = mapValues[code];
           const formattedVal = val != null ? Number(val).toLocaleString('en-IN') : 'No data';
           tooltip.text(`<b>${tooltip.text()}</b><br>${spec.metric.replace(/_/g, " ")}: ${formattedVal}`);
         }
