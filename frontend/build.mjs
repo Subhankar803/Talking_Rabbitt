@@ -34,3 +34,7 @@ window.getTrBackendOrigin = function () {
 } else {
   console.log("BACKEND_URL not set; keeping existing js/config.js");
 }
+
+// Serve login.html as the root index.html for static hosts (Vercel)
+fs.copyFileSync(path.resolve("login.html"), path.resolve("index.html"));
+console.log("Copied login.html -> index.html for root route");

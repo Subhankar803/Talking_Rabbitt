@@ -19,6 +19,9 @@ storage/cache/*
 !storage/uploads/.gitkeep
 !storage/cache/.gitkeep
 
+# Generated at Vercel build time
+frontend/index.html
+
 # IDE & OS
 .vscode/
 .idea/
