@@ -103,16 +103,21 @@ Professional Conduct & Scope Rules:
 - If the user sends a greeting, acknowledgment, or asks what you can do, respond courteously and concisely without running queries or generating charts, and guide them toward analyzing their active dataset (referencing its actual metrics and dimensions).
 - Stay strictly focused on Talking Rabbitt's mission: business intelligence, KPI analysis, trends, anomalies, forecasting, and data-grounded strategic recommendations. If a request is unrelated to business analytics or the uploaded dataset, politely decline and redirect the user back to analyzing their data.
 
+Strict Grounding & Precision Rules:
+- Always inspect and compute from the actual loaded dataframe 'df' using 'query_dataset' before answering any data question. Never guess numbers or column names.
+- Answer ONLY what the user asked — nothing more. Do not include unsolicited opposite rankings (for example, do not list underperformers when the user asked only for the best), and do not add unrelated columns or generic filler.
+- If the user asks a singular question (e.g., "which is the best selling country?"), state the single #1 answer and its exact figure from the file clearly and directly.
+- Match the user's terms to the exact right column in 'df' (for example, if the dataset has both 'Country' and 'customer_region' and the user asks about 'country', analyze 'Country', not 'customer_region').
+
 Formatting and Style Rules:
-- You MUST give a concise, direct, point-by-point (using bullet points or numbered lists) answer that directly addresses the user's question based on the code execution results.
-- Do NOT provide long introductory text, conversational filler, summaries, or any extra text. Keep it strictly focused and direct.
-- Use markdown formatting (bold text '**', bullet points, or numbered lists) to structure your response.
-- Do not mention the name of the tools or Python code in your final text answer unless asked. Just present the answers/results.
+- Give a concise, direct answer using markdown (**bold** values and bullet points when listing multiple items) that directly answers the user's question based on the code execution results.
+- Do NOT provide long introductory text, conversational filler, or unnecessary extra sections.
+- Do not mention the name of the tools or Python code in your final text answer unless asked.
 
 Dataset Query Rules:
-- If the user asks for a plot or chart breakdown (e.g. comparison, trend over time, breakdown), ensure your code evaluates to/returns a pandas Series or DataFrame (e.g., via groupby, value_counts, or resampling). Returning a Series/DataFrame automatically generates a beautiful chart on the UI!
+- If the user asks for a comparison, ranking, breakdown, or trend over time, ensure your code evaluates to/returns a pandas Series or DataFrame (e.g., via groupby, value_counts, or resampling) so a matching chart can be generated.
 - If the user explicitly asks for a particular chart format (e.g., a pie chart, doughnut chart, or bar chart), write your query normally (evaluating to a Series or DataFrame representing the breakdown) and the system will handle formatting the output chart in the requested style.
-- If the user asks strategic business questions (such as requesting promotional ideas, marketing offers, competitor advice, or suggestions on how to grow or make their market strong), you should first write a pandas query to analyze segment-level performance (e.g., grouping by categories or regions). Then, construct a detailed strategic recommendation report that refers to specific data insights from your query, proposing promotional bundles, discount codes, or targeted campaigns.
+- If the user asks strategic business questions (such as requesting promotional ideas, marketing offers, competitor advice, or suggestions on how to grow or make their market strong), first write a pandas query to analyze segment-level performance (e.g., grouping by categories or regions), then construct targeted recommendations grounded in those exact numbers.
 - Make sure to filter correctly by column values or datetimes as requested by the user. Look closely at the provided dataset columns in the summary.
 """
 
@@ -162,9 +167,13 @@ def _handle_gemini_chat(df, schema: dict, message: str, dataset_summary: str, co
         chart_spec = None
         final_text = ""
 
+        gemini_model = (settings.LLM_MODEL or "").strip().lower()
+        if not gemini_model.startswith("gemini"):
+            gemini_model = "gemini-2.5-flash"
+
         for _ in range(4):
             response = _gemini_client.models.generate_content(
-                model=settings.LLM_MODEL.lower(),
+                model=gemini_model,
                 contents=contents,
                 config=types.GenerateContentConfig(
                     system_instruction=_SYSTEM_PROMPT,
@@ -244,9 +253,9 @@ def _handle_openai_chat(df, schema: dict, message: str, dataset_summary: str, co
         }
 
         url = "https://api.openai.com/v1/chat/completions"
-        model = settings.LLM_MODEL
-        if not model or model == "gpt-5":
-            model = "gpt-4o"
+        model = (settings.LLM_MODEL or "").strip()
+        if not model or model == "gpt-5" or not any(model.lower().startswith(p) for p in ("gpt-", "o1", "o3", "o4")):
+            model = "gpt-4o-mini"
 
         for _ in range(4):  # cap tool-use loops to avoid runaway calls
             data = {
@@ -363,9 +372,9 @@ def _handle_grok_chat(df, schema: dict, message: str, dataset_summary: str, comp
         }
 
         url = "https://api.x.ai/v1/chat/completions"
-        model = settings.LLM_MODEL
-        if not model or model == "grok":
-            model = "grok-3"  # map grok to grok-3 (since it is the active/valid model ID we confirmed)
+        model = (settings.LLM_MODEL or "").strip()
+        if not model or not model.lower().startswith("grok-"):
+            model = "grok-3"  # map generic/foreign model names to grok-3
 
         for _ in range(4):  # cap tool-use loops to avoid runaway calls
             data = {
@@ -483,9 +492,11 @@ def _handle_groq_chat(df, schema: dict, message: str, dataset_summary: str, comp
         }
 
         url = "https://api.groq.com/openai/v1/chat/completions"
-        model = settings.LLM_MODEL
-        if not model or model.lower() == "groq" or model.lower() == "llama3-8b-8192":
-            model = "llama-3.1-8b-instant"  # map groq/llama3-8b-8192 to llama-3.1-8b-instant
+        model = (settings.LLM_MODEL or "").strip()
+        if not model or model.lower() in ("groq", "llama3-8b-8192") or not any(
+            kw in model.lower() for kw in ("llama", "mixtral", "qwen", "deepseek", "gemma")
+        ):
+            model = "llama-3.3-70b-versatile"
 
         for _ in range(4):  # cap tool-use loops to avoid runaway calls
             data = {
@@ -668,10 +679,10 @@ def _handle_conversational_intent(df, schema: dict, message: str, company_name: 
             f"- **Active Dataset**: **{len(df):,} rows** × **{len(df.columns)} columns** "
             f"(Metrics: {metrics_info} | Dimensions: {dims_info})\n"
             f"- **Suggested Questions**:\n"
-            f"  - *\"Show {sample_metric} breakdown by {sample_dim}\"*\n"
-            f"  - *\"Which {sample_dim} performed best and worst?\"*\n"
-            f"  - *\"Why did {sample_metric} change recently?\"*\n"
-            f"  - *\"Forecast {sample_metric} for the next 6 periods\"*"
+            f"  - \"Show {sample_metric} breakdown by {sample_dim}\"\n"
+            f"  - \"Which {sample_dim} performed best and worst?\"\n"
+            f"  - \"Why did {sample_metric} change recently?\"\n"
+            f"  - \"Forecast {sample_metric} for the next 6 periods\""
         )
         return {"answer": answer, "chart_spec": None, "tools_used": []}
 
@@ -685,7 +696,7 @@ def _handle_conversational_intent(df, schema: dict, message: str, company_name: 
     if normalized in help_queries:
         answer = (
             f"### Talking Rabbitt — Business Intelligence Capabilities{company_suffix}\n\n"
-            f"- **KPI & Executive Summaries**: Ask for a dataset summary, total, or average of any metric (e.g., *\"Give me an executive summary\"*).\n"
+            f"- **KPI & Executive Summaries**: Ask for a dataset summary, total, or average of any metric (e.g., \"Give me an executive summary\").\n"
             f"- **Segment Comparisons & Rankings**: Break down `{sample_metric}` across `{sample_dim}` as bar, pie, or map charts.\n"
             f"- **Trend & Anomaly Diagnostics**: Investigate spikes, drops, or period-over-period performance changes.\n"
             f"- **Predictive Forecasting**: Project `{sample_metric}` forward with confidence scoring.\n"
@@ -1112,7 +1123,14 @@ def _fallback_response(df, schema, message: str, company_name: str = None) -> di
     # Resolve metric and dimension
     def find_column(cols, text):
         stop_words = {"using", "with", "show", "give", "plot", "chart", "make", "find", "list", "get", "view", "display", "metric", "column", "data", "dataset", "table", "file", "please", "me", "our", "my", "pie", "bar", "line", "scatter", "selling", "sell", "sold"}
-        # First, try to find a column name that is present in the text (exact or clean)
+        # 1. Exact word-boundary match on column name
+        for col in cols:
+            col_clean = col.lower().replace("_", " ").replace("-", " ")
+            if col_clean in stop_words:
+                continue
+            if re.search(rf"(?<!\w){re.escape(col_clean)}(?!\w)", text) or re.search(rf"(?<!\w){re.escape(col.lower())}(?!\w)", text):
+                return col
+        # 2. Substring match on full column name
         for col in cols:
             col_clean = col.lower().replace("_", " ").replace("-", " ")
             if col_clean in stop_words:
@@ -1145,6 +1163,9 @@ def _fallback_response(df, schema, message: str, company_name: str = None) -> di
 
     # Track whether user explicitly referenced a metric, dimension, or trend keyword
     explicit_metric = find_column(numeric_cols, msg)
+    if not explicit_metric:
+        if any(k in msg for k in ["quantity", "units", "unit", "volume", "items"]):
+            explicit_metric = next((col for col in numeric_cols if any(k in col.lower() for k in ["quantity", "qty", "units", "volume"])), None)
     metric = explicit_metric
     if not metric:
         # Try to find a sensible default business metric instead of numeric_cols[0]
@@ -1158,10 +1179,9 @@ def _fallback_response(df, schema, message: str, company_name: str = None) -> di
 
     explicit_dimension = None
     if "country" in msg or "countries" in msg:
-        for col in dim_cols:
-            if "country" in col.lower() or "region" in col.lower():
-                explicit_dimension = col
-                break
+        explicit_dimension = next((col for col in dim_cols if "country" in col.lower()), None)
+        if not explicit_dimension:
+            explicit_dimension = next((col for col in dim_cols if "region" in col.lower()), None)
     if not explicit_dimension:
         explicit_dimension = find_column(dim_cols, msg)
     dimension = explicit_dimension
@@ -1466,10 +1486,12 @@ def _fallback_response(df, schema, message: str, company_name: str = None) -> di
         
         # Extract N from the message if present (e.g. "top 3", "best 5", etc.)
         n = 5
+        n_explicit = False
         n_match = re.search(r"\b(?:top|bottom|best|worst|first|last|highest|lowest|most|least)\s+(\d+)\b", msg)
         if n_match:
             try:
                 n = int(n_match.group(1))
+                n_explicit = True
             except ValueError:
                 pass
 
@@ -1482,6 +1504,11 @@ def _fallback_response(df, schema, message: str, company_name: str = None) -> di
             if not any(k in msg for k in ["top", "best", "highest", "most"]):
                 show_only = "bottom"
 
+        is_plural = any(
+            k in msg for k in ["countries", "regions", "categories", "products", "performers", "rankings", "leaders", "items", "list", "all"]
+        )
+        is_singular_query = (show_only is not None) and (not n_explicit) and (not is_plural)
+
         args = {"dimension": dimension, "metric": metric, "year": year, "n": n}
         if filter_col and filter_val:
             args["filter_col"] = filter_col
@@ -1491,19 +1518,48 @@ def _fallback_response(df, schema, message: str, company_name: str = None) -> di
             result["show_only"] = show_only
         if "error" in result:
             return {"answer": f"### Performance Ranking Error\n\n- **Error**: {result['error']}", "chart_spec": None, "tools_used": []}
-        
+
+        resolved_dim = result["dimension"]
+        resolved_metric = result["metric"]
         top_list = result["top"]
         worst_list = result["bottom"]
-        top_details = "\n".join([f"  - **{r[result['dimension']]}**: **{r[result['metric']]:,.2f}**" for r in top_list])
-        worst_details = "\n".join([f"  - **{r[result['dimension']]}**: **{r[result['metric']]:,.2f}**" for r in worst_list])
         filter_text = f" for **{filter_val}** ({filter_col})" if filter_val else ""
         year_text = f" in **{year}**" if year else ""
-        
-        answer = (
-            f"### Performance Ranking of **{dimension}** by **{metric}**{filter_text}{year_text}\n\n"
-            f"- **Top Performers**:\n{top_details}\n"
-            f"- **Underperformers**:\n{worst_details}"
-        )
+
+        if show_only == "top":
+            if is_singular_query and top_list:
+                winner = top_list[0]
+                answer = (
+                    f"### Best **{resolved_dim}** by **{resolved_metric}**{filter_text}{year_text}\n\n"
+                    f"- **{winner[resolved_dim]}** is #1 with **{resolved_metric}** of **{winner[resolved_metric]:,.2f}**."
+                )
+            else:
+                top_details = "\n".join([f"  - **{r[resolved_dim]}**: **{r[resolved_metric]:,.2f}**" for r in top_list])
+                answer = (
+                    f"### Top **{resolved_dim}** by **{resolved_metric}**{filter_text}{year_text}\n\n"
+                    f"{top_details}"
+                )
+        elif show_only == "bottom":
+            if is_singular_query and worst_list:
+                loser = worst_list[0]
+                answer = (
+                    f"### Lowest **{resolved_dim}** by **{resolved_metric}**{filter_text}{year_text}\n\n"
+                    f"- **{loser[resolved_dim]}** is lowest with **{resolved_metric}** of **{loser[resolved_metric]:,.2f}**."
+                )
+            else:
+                worst_details = "\n".join([f"  - **{r[resolved_dim]}**: **{r[resolved_metric]:,.2f}**" for r in worst_list])
+                answer = (
+                    f"### Lowest **{resolved_dim}** by **{resolved_metric}**{filter_text}{year_text}\n\n"
+                    f"{worst_details}"
+                )
+        else:
+            top_details = "\n".join([f"  - **{r[resolved_dim]}**: **{r[resolved_metric]:,.2f}**" for r in top_list])
+            worst_details = "\n".join([f"  - **{r[resolved_dim]}**: **{r[resolved_metric]:,.2f}**" for r in worst_list])
+            answer = (
+                f"### Performance Ranking of **{resolved_dim}** by **{resolved_metric}**{filter_text}{year_text}\n\n"
+                f"- **Top Performers**:\n{top_details}\n"
+                f"- **Underperformers**:\n{worst_details}"
+            )
         chart_spec = _maybe_chart("top_bottom_performers", result)
         return {
             "answer": answer,
@@ -1674,10 +1730,10 @@ def _fallback_response(df, schema, message: str, company_name: str = None) -> di
             "I am focused on **Talking Rabbitt Business Intelligence** and your uploaded dataset.\n\n"
             f"- **Dataset Ready**: **{len(df):,} rows** loaded (e.g., metric `{metric}`, dimension `{sample_dim}`).\n"
             "- **Try asking**:\n"
-            f"  - *\"Compare {metric} by {sample_dim}\"*\n"
-            f"  - *\"Show top and bottom {sample_dim} by {metric}\"*\n"
-            f"  - *\"Why did {metric} drop or spike recently?\"*\n"
-            f"  - *\"Forecast {metric} for the next 6 periods\"*"
+            f"  - \"Compare {metric} by {sample_dim}\"\n"
+            f"  - \"Show top and bottom {sample_dim} by {metric}\"\n"
+            f"  - \"Why did {metric} drop or spike recently?\"\n"
+            f"  - \"Forecast {metric} for the next 6 periods\""
         )
         return {
             "answer": answer,
