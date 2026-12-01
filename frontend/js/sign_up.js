@@ -79,7 +79,9 @@ document.addEventListener('DOMContentLoaded', () => {
         submitBtn.textContent = 'Signing Up...';
 
         try {
-            const backendOrigin = (window.TR_BACKEND_URL || '').replace(/\/+$/, '');
+            const backendOrigin = window.getTrBackendOrigin
+                ? window.getTrBackendOrigin()
+                : (window.TR_BACKEND_URL || '').replace(/\/+$/, '');
             const response = await fetch(`${backendOrigin}/api/signup`, {
                 method: 'POST',
                 headers: {

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const backendUrl = (
+let backendUrl = (
   process.env.BACKEND_URL ||
   process.env.VITE_BACKEND_URL ||
   process.env.NEXT_PUBLIC_BACKEND_URL ||
@@ -10,9 +10,25 @@ const backendUrl = (
   .trim()
   .replace(/\/+$/, "");
 
+if (backendUrl && !/^https?:\/\//i.test(backendUrl)) {
+  const scheme = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(backendUrl)
+    ? "http://"
+    : "https://";
+  backendUrl = `${scheme}${backendUrl}`;
+}
+
 if (backendUrl) {
   const configPath = path.resolve("js", "config.js");
-  const content = `// Generated at build time from BACKEND_URL\nwindow.TR_BACKEND_URL = ${JSON.stringify(backendUrl)};\n`;
+  const content = `// Generated at build time from BACKEND_URL
+window.TR_BACKEND_URL = ${JSON.stringify(backendUrl)};
+window.getTrBackendOrigin = function () {
+  var raw = (window.TR_BACKEND_URL || "").trim().replace(/\\/+$/, "");
+  if (!raw) return "";
+  if (/^https?:\\/\\//i.test(raw)) return raw;
+  var scheme = /^(localhost|127\\.0\\.0\\.1)(:\\d+)?$/i.test(raw) ? "http://" : "https://";
+  return scheme + raw;
+};
+`;
   fs.writeFileSync(configPath, content, "utf8");
   console.log(`Configured js/config.js with BACKEND_URL=${backendUrl}`);
 } else {

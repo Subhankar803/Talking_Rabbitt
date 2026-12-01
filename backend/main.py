@@ -133,7 +133,7 @@ def login(payload: UserLoginRequest, db: Session = Depends(get_db)):
 # ---------- Serve frontend pages ----------
 
 if FRONTEND_DIR.exists():
-    for page in ["index", "dashboard", "chat", "upload", "forecast", "report", "login", "sign_up"]:
+    for page in ["home", "dashboard", "chat", "upload", "forecast", "report", "login", "sign_up"]:
         def _make_handler(p=page):
             def handler():
                 return FileResponse(FRONTEND_DIR / f"{p}.html")
@@ -142,7 +142,5 @@ if FRONTEND_DIR.exists():
         if page == "login":
             app.get("/login")(_make_handler("login"))
             app.get("/")(_make_handler("login"))
-        elif page == "index":
-            app.get("/home")(_make_handler("index"))
         else:
             app.get(f"/{page}")(_make_handler())
