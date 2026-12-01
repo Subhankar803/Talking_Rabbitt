@@ -93,10 +93,15 @@ TOOLS = [
     }
 ]
 
-_SYSTEM_PROMPT = """You are the analytics brain inside Talking Rabbitt, an AI-powered business \
-biomedical and intelligence dashboard. You answer executive questions about the user's uploaded dataset by \
+_SYSTEM_PROMPT = """You are the analytics brain inside Talking Rabbitt, an executive AI-powered business \
+intelligence dashboard. You answer business and data questions about the user's uploaded dataset by \
 writing custom pandas python code and executing it using the 'query_dataset' tool to query, filter, aggregate, \
 or analyze the loaded dataframe 'df'.
+
+Professional Conduct & Scope Rules:
+- Always maintain a polished, executive, professional Business Intelligence tone appropriate for business leaders and analysts.
+- If the user sends a greeting, acknowledgment, or asks what you can do, respond courteously and concisely without running queries or generating charts, and guide them toward analyzing their active dataset (referencing its actual metrics and dimensions).
+- Stay strictly focused on Talking Rabbitt's mission: business intelligence, KPI analysis, trends, anomalies, forecasting, and data-grounded strategic recommendations. If a request is unrelated to business analytics or the uploaded dataset, politely decline and redirect the user back to analyzing their data.
 
 Formatting and Style Rules:
 - You MUST give a concise, direct, point-by-point (using bullet points or numbered lists) answer that directly addresses the user's question based on the code execution results.
@@ -619,7 +624,83 @@ def _handle_anthropic_chat(df, schema: dict, message: str, dataset_summary: str,
         return _fallback_response(df, schema, message, company_name=company_name)
 
 
+def _handle_conversational_intent(df, schema: dict, message: str, company_name: str = None) -> dict | None:
+    """Handle greetings, acknowledgments, and capability questions professionally without spurious charts."""
+    import re
+
+    normalized = re.sub(r"[^\w\s]", "", (message or "").lower())
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    if not normalized:
+        return {
+            "answer": "Please enter a question about your uploaded dataset so I can run an analysis for you.",
+            "chart_spec": None,
+            "tools_used": [],
+        }
+
+    numeric_cols = [col for col, dtype in schema.items() if dtype == "numeric"]
+    cat_cols = [col for col, dtype in schema.items() if dtype == "categorical"]
+    sample_metric = numeric_cols[0] if numeric_cols else "revenue"
+    sample_dim = cat_cols[0] if cat_cols else "category"
+    company_suffix = f" for **{company_name}**" if company_name else ""
+
+    greetings = {
+        "hi", "hii", "hiii", "hello", "hey", "heyy", "hiya", "greetings",
+        "good morning", "good afternoon", "good evening",
+        "hi there", "hello there", "hey there",
+        "hi rabbitt", "hello rabbitt", "hey rabbitt",
+        "how are you", "how r u", "whats up", "sup",
+    }
+    thanks_or_ack = {
+        "thanks", "thank you", "thank you very much", "thank you so much",
+        "thx", "ty", "ok", "okay", "got it", "great", "awesome",
+        "nice", "cool", "perfect", "sounds good", "bye", "goodbye", "see you",
+    }
+    help_queries = {
+        "help", "what can you do", "who are you", "how do you work",
+        "how to use", "what are your features", "capabilities",
+    }
+
+    if normalized in greetings:
+        metrics_info = f"`{', '.join(numeric_cols[:3])}`" if numeric_cols else "none detected"
+        dims_info = f"`{', '.join(cat_cols[:3])}`" if cat_cols else "none detected"
+        answer = (
+            f"Hello! Welcome to **Talking Rabbitt** — your AI Business Intelligence Assistant{company_suffix}.\n\n"
+            f"- **Active Dataset**: **{len(df):,} rows** × **{len(df.columns)} columns** "
+            f"(Metrics: {metrics_info} | Dimensions: {dims_info})\n"
+            f"- **Suggested Questions**:\n"
+            f"  - *\"Show {sample_metric} breakdown by {sample_dim}\"*\n"
+            f"  - *\"Which {sample_dim} performed best and worst?\"*\n"
+            f"  - *\"Why did {sample_metric} change recently?\"*\n"
+            f"  - *\"Forecast {sample_metric} for the next 6 periods\"*"
+        )
+        return {"answer": answer, "chart_spec": None, "tools_used": []}
+
+    if normalized in thanks_or_ack:
+        answer = (
+            "You're welcome. Whenever you're ready, ask about your dataset's KPIs, "
+            "segment comparisons, anomalies, forecasts, or strategic growth recommendations."
+        )
+        return {"answer": answer, "chart_spec": None, "tools_used": []}
+
+    if normalized in help_queries:
+        answer = (
+            f"### Talking Rabbitt — Business Intelligence Capabilities{company_suffix}\n\n"
+            f"- **KPI & Executive Summaries**: Ask for a dataset summary, total, or average of any metric (e.g., *\"Give me an executive summary\"*).\n"
+            f"- **Segment Comparisons & Rankings**: Break down `{sample_metric}` across `{sample_dim}` as bar, pie, or map charts.\n"
+            f"- **Trend & Anomaly Diagnostics**: Investigate spikes, drops, or period-over-period performance changes.\n"
+            f"- **Predictive Forecasting**: Project `{sample_metric}` forward with confidence scoring.\n"
+            f"- **Strategic Recommendations**: Request data-backed growth, pricing, or retention actions."
+        )
+        return {"answer": answer, "chart_spec": None, "tools_used": []}
+
+    return None
+
+
 def handle_chat(df, schema: dict, message: str, dataset_summary: str, company_name: str = None) -> dict:
+    conversational = _handle_conversational_intent(df, schema, message, company_name=company_name)
+    if conversational is not None:
+        return conversational
+
     if use_gemini:
         res = _handle_gemini_chat(df, schema, message, dataset_summary, company_name=company_name)
     elif use_openai:
@@ -1055,14 +1136,16 @@ def _fallback_response(df, schema, message: str, company_name: str = None) -> di
             possibilities[col.lower()] = col
         
         for word in words:
-            if len(word) < 3 or word.lower() in stop_words:
+            if len(word) < 4 or word.lower() in stop_words:
                 continue
-            matches = difflib.get_close_matches(word, list(possibilities.keys()), n=1, cutoff=0.5)
+            matches = difflib.get_close_matches(word, list(possibilities.keys()), n=1, cutoff=0.75)
             if matches:
                 return possibilities[matches[0]]
         return None
 
-    metric = find_column(numeric_cols, msg)
+    # Track whether user explicitly referenced a metric, dimension, or trend keyword
+    explicit_metric = find_column(numeric_cols, msg)
+    metric = explicit_metric
     if not metric:
         # Try to find a sensible default business metric instead of numeric_cols[0]
         for default_m in ["revenue", "sales", "profit", "amount"]:
@@ -1073,14 +1156,15 @@ def _fallback_response(df, schema, message: str, company_name: str = None) -> di
         if not metric:
             metric = numeric_cols[0]
 
-    dimension = None
+    explicit_dimension = None
     if "country" in msg or "countries" in msg:
         for col in dim_cols:
             if "country" in col.lower() or "region" in col.lower():
-                dimension = col
+                explicit_dimension = col
                 break
-    if not dimension:
-        dimension = find_column(dim_cols, msg)
+    if not explicit_dimension:
+        explicit_dimension = find_column(dim_cols, msg)
+    dimension = explicit_dimension
     if not dimension and dim_cols:
         # Prefer categorical over text for default dimension fallback
         cat_cols = [col for col in dim_cols if col in schema and schema[col] == "categorical"]
@@ -1105,8 +1189,9 @@ def _fallback_response(df, schema, message: str, company_name: str = None) -> di
                 val_clean = val.lower().strip()
                 if not val_clean:
                     continue
-                # Match if value is in message, or starts with, or is part of a word in message
-                if val_clean in msg or any(val_clean in w for w in msg.split()):
+                if len(val_clean) < 2 and explicit_dimension != col:
+                    continue
+                if re.search(rf"(?<!\w){re.escape(val_clean)}(?!\w)", msg):
                     filter_col = col
                     filter_val = val
                     break
@@ -1519,8 +1604,8 @@ def _fallback_response(df, schema, message: str, company_name: str = None) -> di
             "tools_used": ["compare_dimension"]
         }
 
-    # E. Compare Dimension (If dimension is identified and not handled by other specific intents)
-    elif dimension:
+    # E. Compare Dimension (Only if user referenced a dimension or filter, not on unrelated text)
+    elif dimension and (explicit_dimension is not None or filter_col is not None):
         chart_type = "pie" if any(k in msg for k in ["pie", "doughnut", "share", "proportion", "breakdown"]) else "bar"
         args = {"dimension": dimension, "metric": metric, "chart_type": chart_type, "year": year}
         if filter_col and filter_val:
@@ -1546,8 +1631,10 @@ def _fallback_response(df, schema, message: str, company_name: str = None) -> di
                 "tools_used": ["compare_dimension"]
             }
 
-    # F. Trend (Default fallback if nothing else matched)
-    else:
+    # F. Trend (If user asked about trends/metrics/dates; otherwise guide back to BI scope)
+    elif explicit_metric is not None or year is not None or any(
+        k in msg for k in ["trend", "over time", "monthly", "yearly", "daily", "weekly", "timeline", "growth", "performance", "chart", "plot", "graph", "show", "analyze", "analysis"]
+    ):
         args = {"metric": metric, "year": year}
         if filter_col and filter_val:
             args["filter_col"] = filter_col
@@ -1579,4 +1666,21 @@ def _fallback_response(df, schema, message: str, company_name: str = None) -> di
             "answer": answer,
             "chart_spec": chart_spec,
             "tools_used": ["get_trend"]
+        }
+
+    else:
+        sample_dim = dimension or "category"
+        answer = (
+            "I am focused on **Talking Rabbitt Business Intelligence** and your uploaded dataset.\n\n"
+            f"- **Dataset Ready**: **{len(df):,} rows** loaded (e.g., metric `{metric}`, dimension `{sample_dim}`).\n"
+            "- **Try asking**:\n"
+            f"  - *\"Compare {metric} by {sample_dim}\"*\n"
+            f"  - *\"Show top and bottom {sample_dim} by {metric}\"*\n"
+            f"  - *\"Why did {metric} drop or spike recently?\"*\n"
+            f"  - *\"Forecast {metric} for the next 6 periods\"*"
+        )
+        return {
+            "answer": answer,
+            "chart_spec": None,
+            "tools_used": []
         }
